@@ -28,7 +28,9 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
+      # Le SDK Android est déjà installé sur les runners ubuntu-latest (ANDROID_HOME).
+      - name: Check Android SDK
+        run: echo "ANDROID_HOME=$ANDROID_HOME" && ls "$ANDROID_HOME/platforms" || true
 
       - name: Install
         run: npm ci
