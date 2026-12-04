@@ -10,12 +10,20 @@ export interface QualityProfile {
   antialias: boolean;
   /** Distance max de rendu des ombres (m) : réduit le coût sur mobile. */
   shadowDistance: number;
+  /** Chaîne de post-traitement (tone mapping AgX + bloom + vignette). */
+  post: boolean;
+  /** Occlusion ambiante N8AO (coûteuse : désactivée en mobile). */
+  ao: boolean;
+  halfResAO: boolean;
+  /** Anticrénelage SMAA en post-traitement. */
+  smaa: boolean;
+  bloomIntensity: number;
 }
 
 export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
-  mobile: { label: "Mobile", dpr: 1, shadows: true, shadowMapSize: 1024, antialias: false, shadowDistance: 20 },
-  balanced: { label: "Équilibré", dpr: 1.5, shadows: true, shadowMapSize: 1024, antialias: true, shadowDistance: 35 },
-  ultra: { label: "Ultra", dpr: 2, shadows: true, shadowMapSize: 2048, antialias: true, shadowDistance: 50 },
+  mobile: { label: "Mobile", dpr: 1, shadows: true, shadowMapSize: 1024, antialias: false, shadowDistance: 20, post: true, ao: false, halfResAO: true, smaa: false, bloomIntensity: 0.45 },
+  balanced: { label: "Équilibré", dpr: 1.5, shadows: true, shadowMapSize: 2048, antialias: true, shadowDistance: 35, post: true, ao: true, halfResAO: true, smaa: true, bloomIntensity: 0.6 },
+  ultra: { label: "Ultra", dpr: 2, shadows: true, shadowMapSize: 4096, antialias: true, shadowDistance: 50, post: true, ao: true, halfResAO: false, smaa: true, bloomIntensity: 0.7 },
 };
 
 export interface DeviceHints {

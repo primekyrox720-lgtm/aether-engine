@@ -9,9 +9,15 @@
 - [x] Caméra de suivi, assets glTF/HDR, audio mobile
 - [x] Démo jouable Gem Run, tests, CI
 
+## Fait (v0.3)
+- [x] Post-traitement photoréaliste par palier (N8AO, bloom, AgX, SMAA, vignette)
+- [x] Ciel HDR + éclairage par image, textures PBR
+- [x] Contrôleur de personnage Rapier + robot animé (Animator)
+- [x] APK Android automatique (Capacitor + GitHub Actions)
+
 ## Prochaines étapes
-- [ ] Contrôleur de personnage (capsule + `KinematicCharacterController`) et animations glTF (AnimationMixer)
-- [ ] Post-traitement par palier (bloom, SMAA) repris de la vitrine Mobile Realism Lab
+- [ ] APK signé (release) prêt pour le Play Store
+- [ ] Plein écran immersif et verrouillage d'orientation natifs
 - [ ] Sauvegarde locale (progression, réglages) et PWA installable hors-ligne
 - [ ] Pool d'objets et InstancedMesh pour les décors répétés
 - [ ] Chargement de niveaux depuis JSON / glTF avec colliders automatiques

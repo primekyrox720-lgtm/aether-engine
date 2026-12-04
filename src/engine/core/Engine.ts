@@ -164,7 +164,7 @@ export class Engine {
       this.ecs.update(dt);
     }
     active?.update?.(this._paused ? 0 : dt, this.loop.alpha);
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera, dt);
 
     const next = this.quality.sample(dt);
     if (next) {

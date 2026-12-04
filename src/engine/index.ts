@@ -13,3 +13,6 @@ export { SceneManager, type GameScene } from "./scene/SceneManager";
 export { Assets, disposeObject, type LoadProgress } from "./assets/Assets";
 export { Audio } from "./audio/Audio";
 export { FollowCamera } from "./camera/FollowCamera";
+export { PostFX } from "./render/PostFX";
+export { Animator } from "./animation/Animator";
+export { CharacterController, type CharacterOptions } from "./physics/CharacterController";

@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
+  Animator,
+  CharacterController,
   configureSunShadow,
   defineComponent,
   disposeObject,
@@ -8,7 +9,6 @@ import {
   initPhysics,
   Physics,
   RAPIER,
-  RigidBody,
   type Engine,
   type Entity,
   type GameScene,
@@ -16,78 +16,112 @@ import {
 } from "../engine";
 
 /** Composants spécifiques au jeu. */
-const Gem = defineComponent<{ mesh: THREE.Object3D; phase: number }>("gem");
-const Spin = defineComponent<{ speed: number }>("spin");
+const Gem = defineComponent<{ mesh: THREE.Object3D; phase: number; baseY: number }>("gem");
 
 export interface GemRunCallbacks {
   onScore(collected: number, total: number): void;
   onWin(seconds: number): void;
+  onProgress?(ratio: number): void;
 }
 
 interface Platform {
   pos: [number, number, number];
   size: [number, number, number];
-  color: number;
+  tint: number;
   tilt?: number;
 }
 
 const PLATFORMS: Platform[] = [
-  { pos: [0, -0.5, 0], size: [14, 1, 14], color: 0x3a4152 },
-  { pos: [0, -0.5, -16], size: [6, 1, 10], color: 0x485166 },
-  { pos: [9, 0.6, -24], size: [8, 1, 6], color: 0x56607a, tilt: -0.12 },
-  { pos: [18, 1.5, -24], size: [6, 1, 6], color: 0x3a4152 },
-  { pos: [18, 2.5, -14], size: [5, 1, 8], color: 0x485166 },
-  { pos: [-10, 0.2, -10], size: [5, 1, 5], color: 0x56607a },
-  { pos: [-16, 1.2, -16], size: [5, 1, 5], color: 0x3a4152 },
-  { pos: [-10, 2.2, -24], size: [6, 1, 6], color: 0x485166 },
+  { pos: [0, -0.5, 0], size: [14, 1, 14], tint: 0xffffff },
+  { pos: [0, -0.5, -14.5], size: [6, 1, 10], tint: 0xe8e2d8 },
+  { pos: [7.5, 0.2, -24], size: [8, 1, 6], tint: 0xd8dde8, tilt: -0.1 },
+  { pos: [16, 0.9, -24], size: [6, 1, 6], tint: 0xffffff },
+  { pos: [16, 1.8, -15], size: [5, 1, 7], tint: 0xe8e2d8 },
+  { pos: [-9, 0.1, -10], size: [5, 1, 5], tint: 0xd8dde8 },
+  { pos: [-15, 0.9, -15], size: [5, 1, 5], tint: 0xffffff },
+  { pos: [-9, 1.7, -22], size: [6, 1, 6], tint: 0xe8e2d8 },
 ];
 
 const GEM_POSITIONS: [number, number, number][] = [
-  [3, 1, -3], [-4, 1, 3], [0, 1, -18], [0, 1, -12], [9, 2.4, -24],
-  [18, 3, -24], [18, 4, -12], [-10, 1.8, -10], [-16, 2.8, -16], [-10, 3.8, -24],
+  [3, 1, -3], [-4, 1, 3], [0, 1, -17], [0, 1, -11.5], [7.5, 1.7, -24],
+  [16, 2.4, -24], [16, 3.3, -13], [-9, 1.6, -10], [-15, 2.4, -15], [-9, 3.2, -22],
 ];
 
-const SPAWN = new THREE.Vector3(0, 2, 4);
+const SPAWN = new THREE.Vector3(0, 1.2, 4);
+const ROBOT_URL = "/models/robot/RobotExpressive.glb";
+const SKY_URL = "/hdr/sky_1k.hdr";
+const CONCRETE = "/textures/concrete";
+
+/** Répète les UV de chaque face d'une boîte selon sa taille réelle (texture à l'échelle du monde). */
+function worldScaleBoxUVs(geo: THREE.BoxGeometry, size: [number, number, number], tile = 3): void {
+  const [w, h, d] = size;
+  const faces: [number, number][] = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  faces.forEach(([u, v], face) => {
+    for (let i = 0; i < 4; i++) {
+      const idx = face * 4 + i;
+      uv.setXY(idx, (uv.getX(idx) * u) / tile, (uv.getY(idx) * v) / tile);
+    }
+  });
+  uv.needsUpdate = true;
+}
 
 /**
- * Scène de démonstration : bille physique contrôlable (joystick/clavier/manette),
- * plateformes, sauts, gemmes à ramasser, chrono et réapparition après une chute.
+ * Démo « Gem Run » : robot animé (marche / course / saut) piloté par un contrôleur
+ * de personnage Rapier, décor PBR éclairé par un ciel HDR, ombres et post-traitement photoréaliste.
  */
 export class GemRunScene implements GameScene {
   readonly name = "gem-run";
   private engine!: Engine;
   private physics!: Physics;
   private camera = new FollowCamera();
-  private sun = new THREE.DirectionalLight(0xfff1dc, 3);
-  private player!: { entity: Entity; mesh: THREE.Mesh; body: RAPIER.RigidBody };
+  private sun = new THREE.DirectionalLight(0xfff0d8, 4.2);
+  private character!: CharacterController;
+  private root = new THREE.Group();
+  private visual = new THREE.Group();
+  private animator!: Animator;
+  private facing = 0;
   private collected = 0;
   private total = GEM_POSITIONS.length;
   private elapsed = 0;
   private finished = false;
-  private grounded = false;
-  private jumpBuffer = 0;
-  private coyote = 0;
+  private wasGrounded = true;
   private offs: (() => void)[] = [];
+  private move = new THREE.Vector3();
   private tmp = new THREE.Vector3();
-  private tmp2 = new THREE.Vector3();
-  private down = new THREE.Vector3(0, -1, 0);
 
   constructor(private readonly callbacks: GemRunCallbacks) {}
 
   async enter(engine: Engine): Promise<void> {
     this.engine = engine;
-    await initPhysics();
-    this.physics = new Physics();
+    engine.renderer.enablePostFX(true);
+    engine.assets.onProgress = (p) => this.callbacks.onProgress?.(p.loaded / Math.max(1, p.total));
+
+    const [, gltf, env, sky, diff, nor, rough] = await Promise.all([
+      initPhysics(),
+      engine.assets.model(ROBOT_URL),
+      engine.assets.environment(SKY_URL, engine.renderer.three),
+      engine.assets.hdrTexture(SKY_URL),
+      engine.assets.texture(`${CONCRETE}/diff_1k.jpg`),
+      engine.assets.texture(`${CONCRETE}/nor_gl_1k.jpg`, false),
+      engine.assets.texture(`${CONCRETE}/rough_1k.jpg`, false),
+    ]);
+    for (const t of [diff, nor, rough]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+
+    this.physics = new Physics(new THREE.Vector3(0, -9.81, 0));
     this.offs.push(this.physics.bindLifecycle(engine.ecs));
     engine.ecs.addSystem(this.physics.system());
-    engine.ecs.addSystem(this.spinSystem());
+    engine.ecs.addSystem(this.gemSystem());
 
-    this.buildEnvironment();
-    this.buildLevel();
-    this.spawnPlayer();
+    this.buildEnvironment(env, sky);
+    this.buildLevel({ diff, nor, rough });
+    this.spawnCharacter(gltf.scene, gltf.animations);
     this.spawnGems();
 
-    this.camera.target = this.player.mesh;
+    this.camera.distance = 6.5;
+    this.camera.height = 3.2;
+    this.camera.lookOffset.set(0, 0.5, 0);
+    this.camera.target = this.root;
     this.camera.snap();
     engine.setCamera(this.camera.camera);
     const prevResize = engine.renderer.onResize;
@@ -100,119 +134,133 @@ export class GemRunScene implements GameScene {
     this.callbacks.onScore(0, this.total);
   }
 
-  private buildEnvironment(): void {
-    const { scene, renderer } = this.engine;
-    const sky = new THREE.Color(0x8fb7e0);
+  private buildEnvironment(env: THREE.Texture, sky: THREE.Texture): void {
+    const { scene } = this.engine;
+    scene.environment = env;
+    scene.environmentIntensity = 0.9;
     scene.background = sky;
-    scene.fog = new THREE.Fog(sky, 30, 90);
-    const pmrem = new THREE.PMREMGenerator(renderer.three);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.5;
-    pmrem.dispose();
+    scene.backgroundIntensity = 0.85;
+    scene.fog = new THREE.Fog(0xb9cde0, 35, 110);
 
-    scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x2a2420, 0.8));
-    this.sun.position.set(10, 18, 8);
+    // Soleil aligné approximativement avec le ciel HDR ; l'ombre suit le joueur.
+    this.sun.position.set(12, 20, 6);
     configureSunShadow(this.sun, this.engine.quality.level);
     scene.add(this.sun, this.sun.target);
   }
 
-  private buildLevel(): void {
+  private buildLevel(tex: { diff: THREE.Texture; nor: THREE.Texture; rough: THREE.Texture }): void {
     const { ecs, scene } = this.engine;
     for (const p of PLATFORMS) {
+      const geo = new THREE.BoxGeometry(...p.size);
+      worldScaleBoxUVs(geo, p.size);
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(...p.size),
-        new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.85, metalness: 0.05 }),
+        geo,
+        new THREE.MeshStandardMaterial({
+          color: p.tint,
+          map: tex.diff,
+          normalMap: tex.nor,
+          roughnessMap: tex.rough,
+          roughness: 1,
+          metalness: 0,
+        }),
       );
       mesh.position.set(...p.pos);
       if (p.tilt) mesh.rotation.x = p.tilt;
       mesh.receiveShadow = true;
       mesh.castShadow = true;
       scene.add(mesh);
-      const e = ecs.create();
       this.physics.addBody(
         ecs,
-        e,
+        ecs.create(),
         RAPIER.RigidBodyDesc.fixed(),
         RAPIER.ColliderDesc.cuboid(p.size[0] / 2, p.size[1] / 2, p.size[2] / 2).setFriction(1),
         mesh,
       );
     }
 
-    // Quelques caisses dynamiques pour montrer les interactions physiques.
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0xb07a45, roughness: 0.7 });
-    const crateGeo = new THREE.BoxGeometry(1, 1, 1);
+    // Caisses dynamiques que le robot peut pousser.
+    const crateMat = new THREE.MeshPhysicalMaterial({
+      color: 0xc9733a,
+      roughness: 0.45,
+      clearcoat: 0.6,
+      clearcoatRoughness: 0.3,
+    });
+    const crateGeo = new THREE.BoxGeometry(0.8, 0.8, 0.8);
     for (let i = 0; i < 6; i++) {
       const mesh = new THREE.Mesh(crateGeo, crateMat);
-      mesh.position.set(-3 + (i % 3) * 1.05, 0.5 + Math.floor(i / 3) * 1.02, -4);
+      mesh.position.set(-3 + (i % 3) * 0.85, 0.4 + Math.floor(i / 3) * 0.82, -4);
       mesh.castShadow = mesh.receiveShadow = true;
       scene.add(mesh);
-      const e = ecs.create();
       this.physics.addBody(
         ecs,
-        e,
-        RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.3).setAngularDamping(0.3),
-        RAPIER.ColliderDesc.cuboid(0.5, 0.5, 0.5).setDensity(0.4),
+        ecs.create(),
+        RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.4).setAngularDamping(0.4),
+        RAPIER.ColliderDesc.cuboid(0.4, 0.4, 0.4).setDensity(0.3),
         mesh,
       );
     }
   }
 
-  private spawnPlayer(): void {
+  private spawnCharacter(model: THREE.Object3D, clips: THREE.AnimationClip[]): void {
     const { ecs, scene } = this.engine;
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.5, 32, 24),
-      new THREE.MeshPhysicalMaterial({
-        color: 0xffd666,
-        metalness: 0.2,
-        roughness: 0.25,
-        clearcoat: 1,
-        clearcoatRoughness: 0.1,
-      }),
-    );
-    mesh.castShadow = true;
-    mesh.position.copy(SPAWN);
-    scene.add(mesh);
-    const entity = ecs.create();
-    const rb = this.physics.addBody(
-      ecs,
-      entity,
-      RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.6).setAngularDamping(1.2).setCcdEnabled(true),
-      RAPIER.ColliderDesc.ball(0.5).setFriction(1.4).setRestitution(0.1).setDensity(1.5),
-      mesh,
-    );
-    this.player = { entity, mesh, body: rb.body };
+    const entity: Entity = ecs.create();
+    this.character = new CharacterController(this.physics, ecs, entity, SPAWN, this.root);
+
+    // Mise à l'échelle : 1,8 m, pieds au bas de la capsule.
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false; // les maillages skinnés ont des bornes peu fiables
+      }
+    });
+    const box = new THREE.Box3().setFromObject(model, true);
+    const scale = 1.8 / Math.max(0.001, box.max.y - box.min.y);
+    model.scale.multiplyScalar(scale);
+    model.position.y = -this.character.footOffset - box.min.y * scale;
+    this.visual.add(model);
+    this.root.add(this.visual);
+    scene.add(this.root);
+
+    this.animator = new Animator(model, clips);
+    this.animator.play("Idle", { fade: 0 });
   }
 
   private spawnGems(): void {
     const { ecs, scene } = this.engine;
-    const geo = new THREE.OctahedronGeometry(0.4);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x5ee7ff,
-      emissive: 0x1a8fb0,
-      emissiveIntensity: 1.2,
-      metalness: 0.4,
-      roughness: 0.15,
+    const geo = new THREE.OctahedronGeometry(0.32);
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: 0x6fe9ff,
+      emissive: 0x2bb8e0,
+      emissiveIntensity: 2.4, // dépasse le seuil du bloom : halo lumineux
+      metalness: 0.1,
+      roughness: 0.05,
+      iridescence: 1,
+      iridescenceIOR: 1.6,
+      clearcoat: 1,
     });
     GEM_POSITIONS.forEach((pos, i) => {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(...pos);
       mesh.castShadow = true;
+      const glow = new THREE.PointLight(0x5ee7ff, 1.2, 2.5, 2);
+      mesh.add(glow);
       scene.add(mesh);
       const e = ecs.create();
-      ecs.add(e, Gem, { mesh, phase: i * 0.7 });
-      ecs.add(e, Spin, { speed: 1.8 });
+      ecs.add(e, Gem, { mesh, phase: i * 0.7, baseY: pos[1] });
     });
   }
 
-  private spinSystem(): System {
+  private gemSystem(): System {
     return {
-      name: "spin",
+      name: "gems",
       update: (world, dt) => {
         const t = this.engine.time.elapsed;
-        for (const e of world.query(Gem, Spin)) {
+        for (const e of world.query(Gem)) {
           const gem = world.get(e, Gem)!;
-          gem.mesh.rotation.y += world.get(e, Spin)!.speed * dt;
-          gem.mesh.position.y += Math.sin(t * 2.5 + gem.phase) * 0.004;
+          gem.mesh.rotation.y += 1.8 * dt;
+          gem.mesh.position.y = gem.baseY + Math.sin(t * 2.5 + gem.phase) * 0.12;
         }
       },
     };
@@ -221,39 +269,15 @@ export class GemRunScene implements GameScene {
   fixedUpdate(dt: number): void {
     if (this.finished) return;
     const { input } = this.engine;
-    const body = this.player.body;
-    const pos = body.translation();
+    // Direction relative à la caméra.
+    this.camera.forward(this.move).multiplyScalar(input.move.y);
+    this.move.addScaledVector(this.camera.right(this.tmp), input.move.x);
+    this.character.step(this.move, dt);
+    if (this.character.jumped) this.engine.audio.beep(440, 0.07, "triangle", 0.18);
 
-    // Déplacement relatif à la caméra.
-    const fwd = this.camera.forward(this.tmp).multiplyScalar(input.move.y);
-    const right = this.camera.right(this.tmp2).multiplyScalar(input.move.x);
-    fwd.add(right);
-    const airControl = this.grounded ? 1 : 0.35;
-    const force = 14 * airControl * body.mass() * dt;
-    body.applyImpulse({ x: fwd.x * force, y: 0, z: fwd.z * force }, true);
-
-    // Vitesse horizontale maximale.
-    const v = body.linvel();
-    const hSpeed = Math.hypot(v.x, v.z);
-    const max = 9;
-    if (hSpeed > max) body.setLinvel({ x: (v.x / hSpeed) * max, y: v.y, z: (v.z / hSpeed) * max }, true);
-
-    // Sol, coyote time et tampon de saut : sauts fiables même au tactile.
-    const hit = this.physics.raycast(this.tmp.set(pos.x, pos.y, pos.z), this.down, 0.62, body);
-    this.grounded = hit !== null;
-    this.coyote = this.grounded ? 0.12 : Math.max(0, this.coyote - dt);
-    this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
-    if (this.jumpBuffer > 0 && this.coyote > 0) {
-      body.setLinvel({ x: v.x, y: 0, z: v.z }, true);
-      body.applyImpulse({ x: 0, y: 6.2 * body.mass(), z: 0 }, true);
-      this.jumpBuffer = 0;
-      this.coyote = 0;
-      this.engine.audio.beep(440, 0.07, "triangle", 0.2);
-    }
-
-    this.collectGems(pos);
-
-    if (pos.y < -15) this.respawn();
+    const p = this.character.body.translation();
+    this.collectGems(p);
+    if (p.y < -15) this.respawn();
     this.elapsed += dt;
   }
 
@@ -261,8 +285,8 @@ export class GemRunScene implements GameScene {
     const { ecs, audio, input } = this.engine;
     for (const e of ecs.query(Gem)) {
       const gem = ecs.get(e, Gem)!;
-      const p = gem.mesh.position;
-      if ((p.x - pos.x) ** 2 + (p.y - pos.y) ** 2 + (p.z - pos.z) ** 2 > 1.1) continue;
+      const g = gem.mesh.position;
+      if ((g.x - pos.x) ** 2 + (g.y - pos.y) ** 2 + (g.z - pos.z) ** 2 > 1.3) continue;
       this.engine.scene.remove(gem.mesh);
       ecs.destroy(e);
       this.collected += 1;
@@ -271,6 +295,7 @@ export class GemRunScene implements GameScene {
       this.callbacks.onScore(this.collected, this.total);
       if (this.collected === this.total) {
         this.finished = true;
+        this.animator.play("Dance", { fade: 0.3 });
         audio.beep(1320, 0.4, "square", 0.15);
         this.callbacks.onWin(this.elapsed);
       }
@@ -278,23 +303,41 @@ export class GemRunScene implements GameScene {
   }
 
   private respawn(): void {
-    const body = this.player.body;
-    body.setTranslation(SPAWN, true);
-    body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-    body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    const rb = this.engine.ecs.get(this.player.entity, RigidBody);
-    rb?.prevPosition.copy(SPAWN);
+    this.character.teleport(SPAWN);
     this.engine.audio.beep(180, 0.25, "sawtooth", 0.15);
     this.engine.input.haptic(60);
   }
 
+  private updateAnimation(dt: number): void {
+    const c = this.character;
+    const speed = c.speed;
+    if (!this.finished) {
+      if (!c.grounded && (c.velocity.y > 2 || !this.wasGrounded)) {
+        this.animator.play("Jump", { fade: 0.12, loop: false });
+      } else if (c.grounded) {
+        if (speed < 0.3) this.animator.play("Idle", { fade: 0.25 });
+        else if (speed < 3.8) this.animator.play("Walking", { fade: 0.2, timeScale: speed / 2.2 });
+        else this.animator.play("Running", { fade: 0.2, timeScale: speed / 6 });
+      }
+      if (speed > 0.3) {
+        const target = Math.atan2(c.velocity.x, c.velocity.z);
+        let diff = target - this.facing;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        this.facing += diff * (1 - Math.exp(-12 * dt));
+        this.visual.rotation.y = this.facing;
+      }
+    }
+    this.wasGrounded = c.grounded;
+    this.animator.update(dt);
+  }
+
   update(dt: number, alpha: number): void {
-    if (this.engine.input.pressed("jump")) this.jumpBuffer = 0.15;
+    if (this.engine.input.pressed("jump")) this.character.requestJump();
     this.physics.sync(this.engine.ecs, alpha);
+    this.updateAnimation(dt);
     this.camera.update(dt);
-    // L'ombre suit le joueur : petite carte d'ombre, toujours nette autour de l'action.
-    const p = this.player.mesh.position;
-    this.sun.position.set(p.x + 10, p.y + 18, p.z + 8);
+    const p = this.root.position;
+    this.sun.position.set(p.x + 12, p.y + 20, p.z + 6);
     this.sun.target.position.copy(p);
   }
 
@@ -303,12 +346,15 @@ export class GemRunScene implements GameScene {
   }
 
   get state() {
-    const p = this.player.body.translation();
+    if (!this.character) return null;
+    const p = this.character.body.translation();
     return {
       collected: this.collected,
       total: this.total,
       elapsed: this.elapsed,
-      grounded: this.grounded,
+      grounded: this.character.grounded,
+      animation: this.animator.currentName,
+      speed: this.character.speed,
       player: { x: p.x, y: p.y, z: p.z },
       finished: this.finished,
     };
@@ -317,10 +363,14 @@ export class GemRunScene implements GameScene {
   exit(): void {
     this.offs.forEach((off) => off());
     this.offs = [];
-    this.engine.scene.environment?.dispose();
+    this.animator.dispose();
+    this.character.dispose();
     disposeObject(this.engine.scene);
+    this.engine.scene.environment?.dispose();
+    (this.engine.scene.background as THREE.Texture | null)?.dispose?.();
+    this.engine.assets.clear();
     this.engine.ecs.removeSystem("physics");
-    this.engine.ecs.removeSystem("spin");
+    this.engine.ecs.removeSystem("gems");
     this.engine.ecs.clear();
     this.physics.dispose();
   }

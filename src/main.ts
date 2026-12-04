@@ -28,17 +28,25 @@ async function newScene(): Promise<GemRunScene> {
       overlay.hidden = false;
       engine.paused = true;
     },
+    onProgress: (ratio) => {
+      startBtn.textContent = `Chargement ${Math.round(ratio * 100)} %`;
+    },
   });
 }
 
 async function play(): Promise<void> {
   engine.audio.unlock();
   overlay.hidden = true;
-  if (!scene || scene.state.finished) {
+  if (!scene || !scene.state || scene.state.finished) {
     startBtn.disabled = true;
+    startBtn.textContent = "Chargement…";
+    overlay.hidden = false;
     scene = await newScene();
-    startBtn.disabled = false;
     await engine.start(scene);
+    startBtn.disabled = false;
+    overlay.hidden = true;
+    engine.paused = false;
+    return;
   }
   engine.paused = false;
 }

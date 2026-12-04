@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
+import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 
 export interface LoadProgress {
   loaded: number;
@@ -17,7 +17,7 @@ export class Assets {
   private cache = new Map<string, Promise<unknown>>();
   private gltf = new GLTFLoader(this.manager);
   private textures = new THREE.TextureLoader(this.manager);
-  private hdr = new RGBELoader(this.manager);
+  private hdr = new HDRLoader(this.manager);
   onProgress?: (p: LoadProgress) => void;
 
   constructor() {
@@ -53,13 +53,21 @@ export class Assets {
     });
   }
 
-  /** Charge un HDR équirectangulaire et le convertit en environnement PMREM. */
+  /** Texture HDR équirectangulaire brute (utilisable comme ciel net). */
+  hdrTexture(url: string): Promise<THREE.DataTexture> {
+    return this.memo(`hdr:${url}`, async () => {
+      const tex = await this.hdr.loadAsync(url);
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      return tex;
+    });
+  }
+
+  /** Convertit un HDR en environnement PMREM (éclairage et reflets physiques). */
   environment(url: string, renderer: THREE.WebGLRenderer): Promise<THREE.Texture> {
     return this.memo(`env:${url}`, async () => {
-      const hdr = await this.hdr.loadAsync(url);
+      const hdr = await this.hdrTexture(url);
       const pmrem = new THREE.PMREMGenerator(renderer);
       const env = pmrem.fromEquirectangular(hdr).texture;
-      hdr.dispose();
       pmrem.dispose();
       return env;
     });

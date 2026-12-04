@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { PostFX } from "./PostFX";
 import { QUALITY_PROFILES, type QualityLevel } from "./quality";
 
 export interface RendererOptions {
@@ -20,6 +21,8 @@ export class Renderer {
   width = 1;
   height = 1;
   contextLost = false;
+  postfx: PostFX | null = null;
+  private postEnabled = false;
   onResize?: (width: number, height: number) => void;
 
   constructor(options: RendererOptions) {
@@ -37,7 +40,8 @@ export class Renderer {
     this.three.toneMapping = THREE.AgXToneMapping;
     this.three.toneMappingExposure = 1;
     this.three.shadowMap.enabled = profile.shadows;
-    this.three.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.three.shadowMap.type = THREE.PCFShadowMap;
+    this.three.info.autoReset = false; // stats cumulées sur toutes les passes de l'image
     this.three.setClearColor(options.clearColor ?? 0x0b0d12);
     const canvas = this.three.domElement;
     canvas.style.display = "block";
@@ -66,6 +70,18 @@ export class Renderer {
     this.three.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.dpr));
     this.three.shadowMap.enabled = profile.shadows;
     this.three.shadowMap.needsUpdate = true;
+    this.postfx?.applyQuality(level);
+    this.resize();
+  }
+
+  /** Active le pipeline photoréaliste (AO, bloom, AgX, SMAA selon le palier). */
+  enablePostFX(enabled = true): void {
+    this.postEnabled = enabled;
+    this.three.toneMapping = enabled ? THREE.NoToneMapping : THREE.AgXToneMapping;
+    if (!enabled) {
+      this.postfx?.dispose();
+      this.postfx = null;
+    }
   }
 
   get qualityLevel(): QualityLevel {
@@ -77,12 +93,23 @@ export class Renderer {
     this.width = Math.max(1, Math.floor(rect.width));
     this.height = Math.max(1, Math.floor(rect.height));
     this.three.setSize(this.width, this.height, false);
+    this.postfx?.setSize(this.width, this.height);
     this.onResize?.(this.width, this.height);
   }
 
-  render(scene: THREE.Scene, camera: THREE.Camera): void {
+  render(scene: THREE.Scene, camera: THREE.Camera, dt = 0): void {
     if (this.contextLost) return;
-    this.three.render(scene, camera);
+    this.three.info.reset();
+    const usePost = this.postEnabled && QUALITY_PROFILES[this.quality].post;
+    if (usePost) {
+      if (!this.postfx) {
+        this.postfx = new PostFX(this.three, scene, camera, this.quality);
+        this.postfx.setSize(this.width, this.height);
+      }
+      this.postfx.render(scene, camera, dt);
+    } else {
+      this.three.render(scene, camera);
+    }
   }
 
   get stats(): { drawCalls: number; triangles: number; textures: number; geometries: number } {
@@ -97,6 +124,7 @@ export class Renderer {
 
   dispose(): void {
     this.observer?.disconnect();
+    this.postfx?.dispose();
     this.three.dispose();
     this.three.domElement.remove();
   }
@@ -118,6 +146,7 @@ export function configureSunShadow(light: THREE.DirectionalLight, level: Quality
   cam.updateProjectionMatrix();
   light.shadow.bias = -0.0005;
   light.shadow.normalBias = 0.02;
+  light.shadow.radius = 3;
   light.shadow.map?.dispose();
   light.shadow.map = null;
 }

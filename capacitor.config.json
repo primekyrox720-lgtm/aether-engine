@@ -1,0 +1,8 @@
+{
+  "appId": "com.marvens.aether",
+  "appName": "Aether Gem Run",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#0b0d12"
+  }
+}

@@ -15,6 +15,9 @@ export const DEFAULT_BINDINGS: ActionBindings = {
  */
 export class Input {
   private keys = new Set<string>();
+  /** Touches/boutons appuyés depuis le dernier poll : un tap très court n'est jamais perdu, même à bas FPS. */
+  private tappedKeys = new Set<string>();
+  private tappedActions = new Set<string>();
   private touchActions = new Set<string>();
   private prevActions = new Set<string>();
   private currActions = new Set<string>();
@@ -25,6 +28,7 @@ export class Input {
   constructor(private bindings: ActionBindings = DEFAULT_BINDINGS) {
     const down = (e: KeyboardEvent) => {
       this.keys.add(e.code);
+      this.tappedKeys.add(e.code);
       if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
     };
     const up = (e: KeyboardEvent) => this.keys.delete(e.code);
@@ -54,6 +58,7 @@ export class Input {
       e.preventDefault();
       e.stopPropagation();
       this.touchActions.add(action);
+      this.tappedActions.add(action);
       element.setPointerCapture?.(e.pointerId);
       element.dataset.pressed = "true";
     };
@@ -95,10 +100,12 @@ export class Input {
     this.move = combineAxes(keyboard, pad, stick);
 
     this.prevActions = this.currActions;
-    this.currActions = new Set([...this.touchActions, ...padButtons]);
+    this.currActions = new Set([...this.touchActions, ...this.tappedActions, ...padButtons]);
     for (const [action, codes] of Object.entries(this.bindings)) {
-      if (codes.some((c) => this.keys.has(c))) this.currActions.add(action);
+      if (codes.some((c) => this.keys.has(c) || this.tappedKeys.has(c))) this.currActions.add(action);
     }
+    this.tappedKeys.clear();
+    this.tappedActions.clear();
   }
 
   isDown(action: string): boolean {
