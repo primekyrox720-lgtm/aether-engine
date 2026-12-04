@@ -1,0 +1,27 @@
+{
+  "name": "aether-engine",
+  "version": "0.2.0",
+  "description": "Moteur de jeu web mobile-first basé sur Three.js et Rapier : boucle fixe, ECS, physique, entrées tactiles, qualité adaptative.",
+  "type": "module",
+  "license": "MIT",
+  "main": "./src/engine/index.ts",
+  "exports": { ".": "./src/engine/index.ts" },
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.8.3",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.4"
+  }
+}

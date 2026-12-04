@@ -1,0 +1,28 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: #0b0d12; color: #f4f1ea; overflow: hidden;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overscroll-behavior: none; user-select: none; -webkit-user-select: none; }
+#game { position: fixed; inset: 0; }
+#touch-zone { position: absolute; left: 0; top: 0; bottom: 0; width: 55%; z-index: 2; touch-action: none; }
+.hud { position: absolute; z-index: 3; display: flex; gap: 8px; pointer-events: none; }
+.hud.top { top: calc(env(safe-area-inset-top) + 12px); left: 12px; right: 12px; justify-content: space-between; }
+.hud.stats { bottom: calc(env(safe-area-inset-bottom) + 10px); left: 12px; font: 11px ui-monospace, monospace; opacity: .6; }
+.pill { background: rgba(12,14,20,.62); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.12);
+  padding: 8px 14px; border-radius: 999px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.btn { pointer-events: auto; color: inherit; font: inherit; cursor: pointer; }
+.touch-btn { position: absolute; z-index: 3; right: calc(env(safe-area-inset-right) + 28px);
+  bottom: calc(env(safe-area-inset-bottom) + 40px); width: 84px; height: 84px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.35); background: rgba(255,255,255,.1); color: #fff; font-size: 34px;
+  touch-action: none; }
+.touch-btn[data-pressed] { background: rgba(255,214,102,.45); transform: scale(.94); }
+@media (pointer: fine) { .touch-btn { display: none; } }
+.overlay { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center;
+  background: radial-gradient(ellipse at center, rgba(11,13,18,.55), rgba(11,13,18,.88)); }
+.overlay[hidden] { display: none; }
+.card { text-align: center; max-width: 340px; padding: 28px 24px; }
+.card h1 { margin: 0 0 10px; font-size: 40px; letter-spacing: -.02em; }
+.card p { margin: 0 0 22px; line-height: 1.5; opacity: .82; }
+.primary { background: #ffd666; color: #1a1406; border: 0; border-radius: 14px; padding: 14px 40px;
+  font-family: inherit; font-weight: 700; font-size: 18px; cursor: pointer; }
+.quality { margin-top: 18px; display: flex; gap: 10px; justify-content: center; align-items: center; opacity: .8; font-size: 14px; }
+.quality select { background: #1a1d26; color: inherit; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 6px 8px; }

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0d12" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Aether Engine · Gem Run</title>
+    <link rel="stylesheet" href="/src/demo/demo.css" />
+  </head>
+  <body>
+    <div id="game">
+      <div id="touch-zone"></div>
+      <div class="hud top">
+        <div class="pill" id="score">Gemmes —</div>
+        <div class="pill" id="timer">0.0 s</div>
+        <button class="pill btn" id="pause-btn" aria-label="Pause">II</button>
+      </div>
+      <div class="hud stats" id="stats"></div>
+      <button class="touch-btn" id="jump-btn" aria-label="Sauter">⤒</button>
+      <div class="overlay" id="overlay">
+        <div class="card">
+          <h1>Gem Run</h1>
+          <p id="overlay-text">Ramasse toutes les gemmes le plus vite possible.<br />Joystick à gauche, saut à droite.<br />Clavier : ZQSD / WASD / flèches + Espace.</p>
+          <button class="primary" id="start-btn">Jouer</button>
+          <div class="quality">
+            <span>Qualité</span>
+            <select id="quality-select">
+              <option value="auto">Auto</option>
+              <option value="mobile">Mobile</option>
+              <option value="balanced">Équilibré</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
